@@ -1,0 +1,82 @@
+Data locality optimization experiments
+python 3.13.9 | numpy 2.3.5 | macOS-27.0.1-arm64-arm-64bit-Mach-O | arm
+
+E1  layout comparison (seconds per call, median; ns per particle in brackets)
+  N=    1,000 kinetic_energy  linked=37.4ns linked_shuffled=47.3ns objects=34.6ns slots=43.0ns aos=5.0ns soa=4.0ns | SoA speedup vs shuffled list x12
+  N=    1,000 total_mass      linked=14.4ns linked_shuffled=10.3ns objects=10.9ns slots=9.7ns aos=1.4ns soa=1.0ns | SoA speedup vs shuffled list x10
+  N=    1,000 step            linked=51.1ns linked_shuffled=42.8ns objects=42.7ns slots=47.6ns aos=3.6ns soa=1.9ns | SoA speedup vs shuffled list x22
+  N=   10,000 kinetic_energy  linked=37.7ns linked_shuffled=40.2ns objects=34.1ns slots=34.6ns aos=3.2ns soa=1.6ns | SoA speedup vs shuffled list x26
+  N=   10,000 total_mass      linked=10.4ns linked_shuffled=11.1ns objects=9.0ns slots=7.9ns aos=0.6ns soa=0.3ns | SoA speedup vs shuffled list x42
+  N=   10,000 step            linked=39.9ns linked_shuffled=44.6ns objects=39.2ns slots=46.1ns aos=4.3ns soa=1.5ns | SoA speedup vs shuffled list x30
+  N=  100,000 kinetic_energy  linked=46.5ns linked_shuffled=172.3ns objects=39.8ns slots=37.7ns aos=2.9ns soa=1.5ns | SoA speedup vs shuffled list x115
+  N=  100,000 total_mass      linked=12.1ns linked_shuffled=75.7ns objects=9.3ns slots=9.9ns aos=0.5ns soa=0.1ns | SoA speedup vs shuffled list x554
+  N=  100,000 step            linked=46.2ns linked_shuffled=219.9ns objects=42.8ns slots=50.3ns aos=3.9ns soa=1.1ns | SoA speedup vs shuffled list x208
+  N=1,000,000 kinetic_energy  linked=40.7ns linked_shuffled=160.3ns objects=41.3ns slots=43.6ns aos=8.5ns soa=3.9ns | SoA speedup vs shuffled list x42
+  N=1,000,000 total_mass      linked=10.1ns linked_shuffled=104.1ns objects=9.2ns slots=11.3ns aos=1.3ns soa=0.2ns | SoA speedup vs shuffled list x593
+  N=1,000,000 step            linked=40.6ns linked_shuffled=267.7ns objects=43.7ns slots=54.2ns aos=12.5ns soa=2.1ns | SoA speedup vs shuffled list x130
+
+E2  memory footprint, N=200,000 (bytes per particle, from tracemalloc)
+  linked list (allocation order)     303.9 B
+  list of objects                    304.1 B
+  list of __slots__ objects          264.1 B
+  NumPy AoS                           56.0 B
+  NumPy SoA                           56.0 B
+  (raw payload is 7 float64 = 56 B per particle)
+
+E3  pure-Python linked list: allocation order vs shuffled order (total_mass, ns per node)
+  N=    1,000  ordered   14.1 ns   shuffled   14.6 ns   (x1.04)   list of objects   11.9 ns
+  N=   10,000  ordered   13.0 ns   shuffled   16.4 ns   (x1.26)   list of objects   11.7 ns
+  N=  100,000  ordered   14.1 ns   shuffled   72.2 ns   (x5.12)   list of objects   10.5 ns
+  N=1,000,000  ordered   10.2 ns   shuffled  135.6 ns   (x13.27)   list of objects    9.8 ns
+  N=4,000,000  ordered   12.6 ns   shuffled  143.0 ns   (x11.38)   list of objects   16.8 ns
+
+E4  stride sweep over 256 MB float64 array (ns per element read)
+  stride   1 (   8 B apart)    0.18 ns/element
+  stride   2 (  16 B apart)    0.34 ns/element
+  stride   4 (  32 B apart)    0.69 ns/element
+  stride   8 (  64 B apart)    1.43 ns/element
+  stride  16 ( 128 B apart)    3.21 ns/element
+  stride  32 ( 256 B apart)    3.72 ns/element
+  stride  64 ( 512 B apart)    4.04 ns/element
+  stride 128 (1024 B apart)    3.99 ns/element
+
+E5  working-set sweep: gather a[idx] with sequential vs random idx (ns per element)
+          16 KB   sequential   2.61   random   2.55   x 0.98
+          32 KB   sequential   2.56   random   2.39   x 0.93
+          64 KB   sequential   2.36   random   2.35   x 0.99
+         128 KB   sequential   2.71   random   2.69   x 0.99
+         256 KB   sequential   1.84   random   1.82   x 0.99
+         512 KB   sequential   1.91   random   2.01   x 1.05
+       1,024 KB   sequential   2.26   random   2.41   x 1.07
+       2,048 KB   sequential   2.93   random   2.62   x 0.90
+       4,096 KB   sequential   2.54   random   2.68   x 1.06
+       8,192 KB   sequential   2.66   random   3.29   x 1.23
+      16,384 KB   sequential   2.60   random   4.69   x 1.80
+      32,768 KB   sequential   2.09   random  11.89   x 5.70
+      65,536 KB   sequential   2.74   random  10.16   x 3.71
+     131,072 KB   sequential   2.63   random  12.17   x 4.62
+     262,144 KB   sequential   2.45   random  10.64   x 4.35
+     524,288 KB   sequential   2.53   random   9.74   x 3.85
+
+E6  traversal order and blocking on a 4096x4096 float64 matrix (128 MB)
+  row-wise sum         4.3 ms
+  column-wise sum     51.5 ms   (x12.0 slower)
+  plain copy (no transpose, lower bound)      3.1 ms
+  naive transpose      76.0 ms
+  NumPy copyto(m.T)     48.6 ms
+  blocked tile    8      97.8 ms   (x0.78 vs naive)
+  blocked tile   16      39.7 ms   (x1.91 vs naive)
+  blocked tile   32      26.1 ms   (x2.91 vs naive)
+  blocked tile   64      22.2 ms   (x3.43 vs naive)
+  blocked tile  128      21.4 ms   (x3.54 vs naive)
+  blocked tile  256      19.9 ms   (x3.82 vs naive)
+  blocked tile  512      22.7 ms   (x3.34 vs naive)
+  blocked tile 1024      36.8 ms   (x2.07 vs naive)
+
+E7  6-point stencil on a 128^3 = 2,097,152-node mesh, three numberings
+  random             31.2 ms  ( 14.9 ns/node)  neighbour reads within 4 KB:   0.0%
+  lexicographic      23.2 ms  ( 11.0 ns/node)  neighbour reads within 4 KB:  66.4%
+  morton             23.2 ms  ( 11.1 ns/node)  neighbour reads within 4 KB:  89.6%
+  reordering cost 467 ms -> pays for itself after 58.0 stencil sweeps
+
+total time 82 s
